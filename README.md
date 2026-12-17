@@ -294,6 +294,14 @@ Before:           After:
 
 **Same guarantees as `update_cell`** — formulas and formatting preserved everywhere.
 
+Each value can also be typed: `{"t": "s" | "n" | "b", "v": …}` (`"s"` keeps text such as `"098"`), `null` leaves the cell untouched, and since 1.6.0 an optional `"z"` sets the cell's number format code. A date is written as its Excel serial with a date format:
+
+```
+data: [[{"t": "n", "v": 45413, "z": "dd/mm/yyyy"}, {"t": "s", "v": "098"}]]
+```
+
+Without `z` a written cell keeps its format; with `z` only that cell's number format changes (font, fill and borders stay).
+
 ---
 
 ### 6. `insert_rows`

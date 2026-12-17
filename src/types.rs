@@ -617,8 +617,11 @@ mod tests {
 /// - a JSON string: legacy behaviour (`set_value`, numeric-looking text is
 ///   stored as a number);
 /// - a JSON number: numeric cell;
-/// - `{ "t": "s" | "n" | "b", "v": … }`: explicit type (`"s"` keeps text such
-///   as `"098"` with its leading zero);
+/// - `{ "t": "s" | "n" | "b", "v": …, "z"?: "<number format>" }`: explicit
+///   type (`"s"` keeps text such as `"098"` with its leading zero). The
+///   optional `z` sets the cell's number format code, for example
+///   `{ "t": "n", "v": 45413, "z": "dd/mm/yyyy" }` for a real date;
+///   without `z` the cell keeps its format;
 /// - `null`: the cell is left untouched (formulas and styles survive).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
@@ -629,6 +632,10 @@ pub enum CellInput {
         t: String,
         /// Value.
         v: serde_json::Value,
+        /// Optional number format code applied to the cell (e.g.
+        /// `"dd/mm/yyyy"`, `"0.00"`); absent keeps the cell's format.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z: Option<String>,
     },
     /// Legacy string value.
     Text(String),

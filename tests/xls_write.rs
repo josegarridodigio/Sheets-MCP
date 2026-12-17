@@ -119,3 +119,51 @@ async fn update_cells_roundtrips_legacy_xls() {
     assert_eq!(range.rows[0][0].value, CellValue::String("X".to_string()));
     assert_eq!(range.rows[0][1].value, CellValue::String("Y".to_string()));
 }
+
+#[tokio::test]
+async fn update_cells_number_format_survives_legacy_xls() {
+    if !soffice_available() {
+        eprintln!("skipping update_cells_number_format_survives_legacy_xls: soffice not installed");
+        return;
+    }
+    let path = create_legacy_xls_fixture("xls_update_cells_number_format");
+    let src = source(&path);
+
+    let data: Vec<Vec<sheets_mcp::types::CellInput>> =
+        serde_json::from_str(r#"[[{"t":"n","v":45413,"z":"dd/mm/yyyy"}]]"#).unwrap();
+    update_cells(&src, None, "Sheet1", "C2", &data)
+        .await
+        .unwrap();
+
+    // Read the format back from an .xlsx copy (`.xls` reads carry no format).
+    let dir = test_dir().join("number_format_copy");
+    std::fs::create_dir_all(&dir).unwrap();
+    let status = Command::new("soffice")
+        .args(["--headless", "--convert-to", "xlsx", "--outdir"])
+        .arg(&dir)
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let copy = dir.join("xls_update_cells_number_format.xlsx");
+    let range = sheets_mcp::reader::get_sheet_range_with_options(
+        &source(&copy),
+        "Sheet1",
+        "C2:C2",
+        true,
+        false,
+    )
+    .await
+    .unwrap();
+    let cell = &range.rows[0][0];
+    assert_eq!(cell.value, CellValue::Number(45413.0));
+    let format = cell
+        .format
+        .as_ref()
+        .and_then(|f| f.number_format.clone())
+        .unwrap_or_default();
+    assert!(
+        format.to_lowercase().contains("dd/mm/yy"),
+        "unexpected format {format}"
+    );
+}
