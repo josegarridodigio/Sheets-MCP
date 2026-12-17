@@ -105,6 +105,50 @@ pub async fn update_cell(
 // update_cells
 // ──────────────────────────────────────────────
 
+/// Write the value of a typed [`CellInput`](crate::types::CellInput).
+fn apply_typed_value(cell: &mut umya_spreadsheet::Cell, t: &str, v: &serde_json::Value) {
+    match (t, v) {
+        ("n", serde_json::Value::Number(number)) => {
+            cell.set_value_number(number.as_f64().unwrap_or(0.0));
+        }
+        ("b", serde_json::Value::Bool(flag)) => {
+            cell.set_value_bool(*flag);
+        }
+        (_, serde_json::Value::String(text)) => {
+            cell.set_value_string(text.as_str());
+        }
+        (_, serde_json::Value::Null) => {
+            cell.set_value_string("");
+        }
+        (_, other) => {
+            cell.set_value_string(other.to_string());
+        }
+    }
+}
+
+/// Write one [`CellInput`](crate::types::CellInput) into a cell.
+fn apply_cell_input(cell: &mut umya_spreadsheet::Cell, input: &crate::types::CellInput) {
+    use crate::types::CellInput;
+    match input {
+        // Legacy: raw paste (umya infers numbers from numeric-looking text).
+        CellInput::Text(value) => {
+            cell.set_value(value.as_str());
+        }
+        CellInput::Number(value) => {
+            cell.set_value_number(*value);
+        }
+        CellInput::Typed { t, v, z } => {
+            apply_typed_value(cell, t, v);
+            if let Some(code) = z.as_deref().filter(|code| !code.is_empty()) {
+                cell.get_style_mut()
+                    .get_number_format_mut()
+                    .set_format_code(code);
+            }
+        }
+        CellInput::Skip(()) => {}
+    }
+}
+
 /// Pastes a 2D array of string values starting at a destination cell.
 ///
 /// Only modifies each target cell's value element (`<v>`).
@@ -125,38 +169,6 @@ pub async fn update_cell(
 /// - [`SheetsError::MissingField`] if `data` is empty
 /// - [`SheetsError::SheetNotFound`] if sheet_name doesn't exist
 /// - [`SheetsError::InvalidCoordinate`] if destination can't be parsed
-/// Write one [`CellInput`](crate::types::CellInput) into a cell.
-fn apply_cell_input(cell: &mut umya_spreadsheet::Cell, input: &crate::types::CellInput) {
-    use crate::types::CellInput;
-    match input {
-        // Legacy: raw paste (umya infers numbers from numeric-looking text).
-        CellInput::Text(value) => {
-            cell.set_value(value.as_str());
-        }
-        CellInput::Number(value) => {
-            cell.set_value_number(*value);
-        }
-        CellInput::Typed { t, v } => match (t.as_str(), v) {
-            ("n", serde_json::Value::Number(number)) => {
-                cell.set_value_number(number.as_f64().unwrap_or(0.0));
-            }
-            ("b", serde_json::Value::Bool(flag)) => {
-                cell.set_value_bool(*flag);
-            }
-            (_, serde_json::Value::String(text)) => {
-                cell.set_value_string(text.as_str());
-            }
-            (_, serde_json::Value::Null) => {
-                cell.set_value_string("");
-            }
-            (_, other) => {
-                cell.set_value_string(other.to_string());
-            }
-        },
-        CellInput::Skip(()) => {}
-    }
-}
-
 pub async fn update_cells(
     source: &FileSource,
     output_path: Option<&str>,
@@ -599,6 +611,57 @@ mod tests {
         assert_eq!(sheet.get_cell("B2").unwrap().get_value(), "5");
         // null leaves the formula untouched
         assert_eq!(sheet.get_cell("C1").unwrap().get_value(), "=A1+B1");
+    }
+
+    #[test]
+    fn test_update_cells_number_format() {
+        use crate::types::CellInput;
+        let dir = std::env::temp_dir().join("sheets_mcp_test");
+        let path = dir.join("test_update_cells_number_format.xlsx");
+        create_test_workbook(&path);
+        {
+            let mut wb = umya_spreadsheet::reader::xlsx::read(&path).unwrap();
+            let sheet = wb.get_sheet_by_name_mut("Sheet1").unwrap();
+            sheet
+                .get_cell_mut("B3")
+                .get_style_mut()
+                .get_number_format_mut()
+                .set_format_code("0.00");
+            umya_spreadsheet::writer::xlsx::write(&wb, &path).unwrap();
+        }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let source = FileSource::Path {
+            file_path: path.display().to_string(),
+        };
+        let data: Vec<Vec<CellInput>> =
+            serde_json::from_str(r#"[[{"t":"n","v":45413,"z":"dd/mm/yyyy"}, {"t":"n","v":7}]]"#)
+                .unwrap();
+
+        rt.block_on(update_cells(&source, None, "Sheet1", "A3", &data))
+            .unwrap();
+
+        let wb = umya_spreadsheet::reader::xlsx::read(&path).unwrap();
+        let sheet = wb.get_sheet_by_name("Sheet1").unwrap();
+        let date = sheet.get_cell("A3").unwrap();
+        assert_eq!(date.get_value(), "45413");
+        assert_eq!(
+            date.get_style()
+                .get_number_format()
+                .unwrap()
+                .get_format_code(),
+            "dd/mm/yyyy"
+        );
+        // Without `z` the cell keeps the format it had.
+        assert_eq!(
+            sheet
+                .get_cell("B3")
+                .unwrap()
+                .get_style()
+                .get_number_format()
+                .unwrap()
+                .get_format_code(),
+            "0.00"
+        );
     }
 
     #[test]
