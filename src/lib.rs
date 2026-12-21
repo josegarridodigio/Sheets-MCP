@@ -25,13 +25,14 @@
 //! | `update_cell` | Update a single cell value |
 //! | `update_cells` | Paste a 2D array of values |
 //! | `insert_rows` | Insert rows copying a template row's format and formulas |
-//! | `read_template_metadata` | Drawing text boxes, comments and merged ranges |
+//! | `read_template_metadata` | Drawing text boxes, comments, merged ranges and list validations |
 
 pub mod error;
 pub mod file_source;
 pub mod metadata;
 pub mod reader;
 pub mod rows;
-pub mod types;
 pub mod tools;
+pub mod types;
+mod validations;
 pub mod writer;

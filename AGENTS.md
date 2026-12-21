@@ -48,6 +48,7 @@ src/
 ├── writer.rs        # update_cell(), update_cells()
 ├── rows.rs          # insert_rows(), shift_formula_rows()
 ├── metadata.rs      # read_template_metadata(): drawing text boxes, comments, merged ranges (direct OOXML reads)
+├── validations.rs   # list-type data validations for read_template_metadata, resolved to their values
 └── tools.rs         # #[tool] handlers for rmcp, Serde input structs
 ```
 

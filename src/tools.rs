@@ -310,7 +310,7 @@ impl SheetsServer {
     }
 
     #[tool(
-        description = "Returns what cell reads do not show in a template, per sheet: the paragraphs of each drawing text box (for example column notes printed in a shape) with the cell it is anchored to, cell comments, and merged ranges. Legacy .xls files return notes_available=false. Accepts a file_path or url."
+        description = "Returns what cell reads do not show in a template, per sheet: the paragraphs of each drawing text box (for example column notes printed in a shape) with the cell it is anchored to, cell comments, merged ranges, and list-type data validations (data_validations: covered cells as sqref, the raw formula, and the allowed values from an inline list, a cell range or a defined name; values is absent when the formula cannot be resolved). Legacy .xls files return notes_available=false and no validations. Accepts a file_path or url."
     )]
     async fn read_template_metadata(
         &self,
