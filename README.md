@@ -337,7 +337,7 @@ Output:
 
 ### 7. `read_template_metadata`
 
-Return what cell reads do not show in a template: the text of drawing text boxes (column notes printed in a shape), cell comments and merged ranges.
+Return what cell reads do not show in a template: the text of drawing text boxes (column notes printed in a shape), cell comments, merged ranges and, since 1.7.0, list-type data validations.
 
 ```
 Input:
@@ -352,14 +352,24 @@ Output:
     "drawing_notes": [{ "anchor": "A13",
                         "paragraphs": ["(3) Tipo de gasto: Debe elegir entre las opciones:", " · Viajes y dietas ", "..."] }],
     "comments": [{ "cell": "C5", "text": "..." }],
-    "merged": ["A5:A6", "N4:Z4"]
+    "merged": ["A5:A6", "N4:Z4"],
+    "data_validations": [
+      { "sqref": "C5:C200 E5:E200", "formula": "\"ENE,FEB,MAR\"", "values": ["ENE", "FEB", "MAR"] },
+      { "sqref": "F5:F200", "formula": "Meses", "values": ["ENE", "FEB", "...", "DIC"] },
+      { "sqref": "H5:H200", "formula": "INDIRECT(\"Z\"&B1)" }
+    ]
   }]
 }
 ```
 
 - One entry per text box, with its paragraphs in order (empty paragraphs kept, so callers can split numbered notes); `anchor` is the shape's top-left cell, `null` for absolute anchors.
 - Notes are read from the `.xlsx` parts directly, so grouped shapes and plain-text comments are included.
-- Legacy `.xls` files return their sheet names with `notes_available: false`.
+- `data_validations` lists the sheet's list-type validations (other kinds, such as whole numbers or dates, are left out): `sqref` is the covered cells as Excel stores them (space-separated ranges), `formula` the list's raw source, and `values` the allowed values in order:
+  - an inline list (`"ENE,FEB,MAR"`) gives its items;
+  - a range (`$Z$1:$Z$12`, `Listas!$A$1:$A$12`, `'Hoja 2'!A:A`) gives the non-empty values of those cells, row by row (cached results for formula cells);
+  - a defined name (`Meses`, sheet-scoped names first) whose formula is such a range gives the same.
+- A list whose source is anything else (`INDIRECT`, `OFFSET`, external workbooks, unknown names or sheets) comes back **without `values`**, so the caller can report it. Lists that Excel stores in the `x14` extension (lists pointing to another sheet in older files) are included.
+- Legacy `.xls` files return their sheet names with `notes_available: false` and no validations; convert them to `.xlsx` first (LibreOffice keeps the lists).
 
 ---
 

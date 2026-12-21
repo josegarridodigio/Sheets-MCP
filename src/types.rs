@@ -675,6 +675,23 @@ pub struct SheetTemplateMetadata {
     pub comments: Vec<TemplateComment>,
     /// Merged ranges, e.g. `"A5:A6"`.
     pub merged: Vec<String>,
+    /// List-type data validations (empty for legacy `.xls`).
+    #[serde(default)]
+    pub data_validations: Vec<TemplateDataValidation>,
+}
+
+/// A list-type data validation: the cells it covers and the values it allows.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TemplateDataValidation {
+    /// Covered cells, space-separated ranges, e.g. `"C5:C200 E5:E200"`.
+    pub sqref: String,
+    /// The list's raw `formula1`: a quoted inline list, a range such as
+    /// `$Z$1:$Z$12` or `Listas!$A$1:$A$12`, a defined name, or any formula.
+    pub formula: String,
+    /// Allowed values in order; absent when the formula cannot be resolved
+    /// (for example `INDIRECT(…)` or an unknown name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<String>>,
 }
 
 /// One drawing text box: its paragraphs in order (empty lines included).

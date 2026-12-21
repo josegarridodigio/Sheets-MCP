@@ -1,5 +1,6 @@
 //! Template metadata that cell reads do not show: the text of drawing text
-//! boxes (column notes printed in a shape), cell comments and merged ranges.
+//! boxes (column notes printed in a shape), cell comments, merged ranges and
+//! list-type data validations (see [`crate::validations`]).
 //!
 //! Notes are read from the OOXML parts directly (`xl/drawings/*.xml`,
 //! `xl/comments*.xml`) so that every shape, grouped shapes included, and
@@ -18,6 +19,7 @@ use crate::file_source::FileSource;
 use crate::types::{
     is_legacy_xls, SheetTemplateMetadata, TemplateComment, TemplateDrawingNote, TemplateMetadata,
 };
+use crate::validations::{defined_names, list_validations, resolve_lists, ListValidation};
 
 type Archive = zip::ZipArchive<std::fs::File>;
 
@@ -40,6 +42,7 @@ pub async fn read_template_metadata(
                 drawing_notes: Vec::new(),
                 comments: Vec::new(),
                 merged: Vec::new(),
+                data_validations: Vec::new(),
             })
             .collect()
     } else {
@@ -69,30 +72,46 @@ fn read_xlsx_metadata(path: &Path) -> Result<Vec<SheetTemplateMetadata>, SheetsE
         zip::ZipArchive::new(file).map_err(|e| SheetsError::Spreadsheet(e.to_string()))?;
     let workbook_part = "xl/workbook.xml";
     let workbook_rels = relationships(&mut archive, workbook_part)?;
-    let sheets = sheet_entries(&read_part(&mut archive, workbook_part)?.unwrap_or_default())?;
-    sheets
+    let workbook_xml = read_part(&mut archive, workbook_part)?.unwrap_or_default();
+    let sheets = sheet_entries(&workbook_xml)?
         .into_iter()
         .map(|(name, relation_id)| {
             let sheet_part = workbook_rels
                 .get(&relation_id)
                 .map(|(_, target)| target.clone());
-            let (drawing_notes, comments, merged) = match sheet_part {
+            let (drawing_notes, comments, merged, lists) = match sheet_part {
                 Some(part) => {
                     let (notes, comments) = sheet_notes(&mut archive, &part)?;
                     let sheet_xml = read_part(&mut archive, &part)?.unwrap_or_default();
-                    (notes, comments, merged_ranges(&sheet_xml)?)
+                    let merged = merged_ranges(&sheet_xml)?;
+                    (notes, comments, merged, list_validations(&sheet_xml)?)
                 }
-                None => (Vec::new(), Vec::new(), Vec::new()),
+                None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
             };
-            Ok(SheetTemplateMetadata {
+            let metadata = SheetTemplateMetadata {
                 merged,
                 sheet_name: name,
                 notes_available: true,
                 drawing_notes,
                 comments,
-            })
+                data_validations: Vec::new(),
+            };
+            Ok((metadata, lists))
         })
-        .collect()
+        .collect::<Result<Vec<(SheetTemplateMetadata, Vec<ListValidation>)>, SheetsError>>()?;
+    let lists: Vec<(String, Vec<ListValidation>)> = sheets
+        .iter()
+        .map(|(sheet, lists)| (sheet.sheet_name.clone(), lists.clone()))
+        .collect();
+    let resolved = resolve_lists(path, &lists, &defined_names(&workbook_xml)?);
+    Ok(sheets
+        .into_iter()
+        .zip(resolved)
+        .map(|((sheet, _), data_validations)| SheetTemplateMetadata {
+            data_validations,
+            ..sheet
+        })
+        .collect())
 }
 
 /// `<mergeCell ref="A5:A6"/>` entries of a sheet part.
