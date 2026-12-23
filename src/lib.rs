@@ -27,6 +27,7 @@
 //! | `insert_rows` | Insert rows copying a template row's format and formulas |
 //! | `read_template_metadata` | Drawing text boxes, comments, merged ranges and list validations |
 
+mod drawing_texts;
 pub mod error;
 pub mod file_source;
 pub mod metadata;

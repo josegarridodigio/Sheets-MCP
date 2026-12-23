@@ -9,7 +9,10 @@
 use crate::error::SheetsError;
 use crate::file_source::FileSource;
 use crate::types::InsertRowsResult;
-use crate::writer::{prepare_formulas, read_umya_writable, with_xlsx_roundtrip, write_umya};
+use crate::writer::{
+    column_numbers, keep_columns, prepare_formulas, read_umya_writable, with_xlsx_roundtrip,
+    write_umya,
+};
 
 const MAX_ROW: i64 = 1_048_576;
 const MAX_COLUMN: u32 = 16_384;
@@ -59,6 +62,7 @@ pub async fn insert_rows(
         let sheet = workbook
             .get_sheet_by_name_mut(sheet_name)
             .ok_or_else(|| SheetsError::sheet_not_found(sheet_name, &sheet_names))?;
+        let columns = column_numbers(sheet);
         prepare_formulas(sheet);
 
         // Snapshot the template row before the insertion changes the sheet.
@@ -99,7 +103,8 @@ pub async fn insert_rows(
             }
         }
 
-        write_umya(&workbook, xlsx_out)
+        keep_columns(sheet, &columns);
+        write_umya(&workbook, xlsx_in, xlsx_out)
     })
     .await?;
 

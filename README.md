@@ -228,7 +228,7 @@ slower than the values-only path. For `.xls`, `formulas_included` remains false.
 
 ### 4. `update_cell`
 
-Update a single cell's value. **Preserves all formulas and formatting**.
+Update a single cell's value. **Preserves all formulas and formatting**. Since 1.7.1 this includes the spaces of drawing text boxes and the width of the columns it writes to.
 
 ```
 Input:

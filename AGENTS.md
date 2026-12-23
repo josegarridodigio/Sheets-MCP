@@ -46,6 +46,7 @@ src/
 ├── file_source.rs   # FileSource enum (Path/Url), resolve(), write_target(), download+cache
 ├── reader.rs        # read_structure(), count_sheet_rows(), get_sheet_range()
 ├── writer.rs        # update_cell(), update_cells()
+├── drawing_texts.rs # keeps the spaces of drawing text boxes, which umya trims, when writing
 ├── rows.rs          # insert_rows(), shift_formula_rows()
 ├── metadata.rs      # read_template_metadata(): drawing text boxes, comments, merged ranges (direct OOXML reads)
 ├── validations.rs   # list-type data validations for read_template_metadata, resolved to their values
