@@ -159,3 +159,151 @@ async fn repeated_writes_keep_the_text_box() {
         assert!(!content.is_empty());
     }
 }
+
+const XDR: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+
+fn shape(id: u32, runs: &[&str]) -> String {
+    let runs: String = runs
+        .iter()
+        .map(|text| format!("<a:r><a:t>{text}</a:t></a:r>"))
+        .collect();
+    format!(
+        r#"<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{id}" name="Box {id}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p>{runs}</a:p></xdr:txBody></xdr:sp>"#
+    )
+}
+
+fn cell_anchor(kind: &str, content: &str) -> String {
+    let mark = |tag: &str, row: u32| {
+        format!("<xdr:{tag}><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:{tag}>")
+    };
+    let size = match kind {
+        "oneCellAnchor" => r#"<xdr:ext cx="900000" cy="900000"/>"#.to_string(),
+        _ => mark("to", 12),
+    };
+    format!(
+        "<xdr:{kind}>{}{size}{content}<xdr:clientData/></xdr:{kind}>",
+        mark("from", 7)
+    )
+}
+
+/// The template of [`create_template`] with other drawings on its two sheets.
+fn create_with_drawings(name: &str, first: &[String], second: &[String]) -> PathBuf {
+    let template = create_template(&format!("{name}_base"));
+    let path = template.with_file_name(format!("{name}.xlsx"));
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&template).unwrap()).unwrap();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).unwrap();
+        let mut content = String::new();
+        file.read_to_string(&mut content).unwrap();
+        let anchors = match file.name() {
+            "xl/drawings/drawing2.xml" => Some(first),
+            "xl/drawings/drawing1.xml" => Some(second),
+            _ => None,
+        };
+        if let Some(anchors) = anchors {
+            content = format!(
+                r#"<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}">{}</xdr:wsDr>"#,
+                anchors.concat()
+            );
+        }
+        zip.start_file(file.name(), zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(content.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    path
+}
+
+/// Every run text of a sheet's drawing after writing one cell, sorted.
+async fn runs_after_write(path: &Path, sheet_part: usize) -> Vec<String> {
+    update_cell(&source(path), None, "One", "D1", "9", "number")
+        .await
+        .unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut read = |part: &str| {
+        let mut xml = String::new();
+        archive
+            .by_name(part)
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
+        xml
+    };
+    let rels = read(&format!("xl/worksheets/_rels/sheet{sheet_part}.xml.rels"));
+    let part = rels
+        .split("../")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap();
+    let mut runs: Vec<String> = read(&format!("xl/{part}"))
+        .split("<a:t>")
+        .skip(1)
+        .map(|rest| rest.split("</a:t>").next().unwrap().to_string())
+        .collect();
+    runs.sort();
+    runs
+}
+
+fn sorted(texts: &[&str]) -> Vec<String> {
+    let mut texts: Vec<String> = texts.iter().map(|text| text.to_string()).collect();
+    texts.sort();
+    texts
+}
+
+/// umya writes the shapes of a drawing in another order.
+#[tokio::test]
+async fn reordered_shapes_keep_their_own_spaces() {
+    let first = [
+        cell_anchor("oneCellAnchor", &shape(2, &["Total ", "cost"])),
+        cell_anchor("twoCellAnchor", &shape(3, &["Total", " cost"])),
+    ];
+    let path = create_with_drawings("reordered", &first, &[]);
+    assert_eq!(
+        runs_after_write(&path, 1).await,
+        sorted(&["Total ", "cost", "Total", " cost"])
+    );
+}
+
+/// A shape umya changes (it drops the field) does not affect the others.
+#[tokio::test]
+async fn an_unmatched_shape_does_not_affect_the_others() {
+    let field = shape(3, &["Page "]).replace(
+        "</a:p>",
+        r#"<a:fld id="{0}" type="x"><a:t>7</a:t></a:fld></a:p>"#,
+    );
+    let first = [
+        cell_anchor("twoCellAnchor", &shape(2, &["Pick one", " ", "of these"])),
+        cell_anchor("twoCellAnchor", &field),
+    ];
+    let path = create_with_drawings("unmatched", &first, &[]);
+    let runs = runs_after_write(&path, 1).await;
+    assert!(["Pick one", " ", "of these"]
+        .iter()
+        .all(|text| runs.contains(&text.to_string())));
+}
+
+/// Same shape and same words on two sheets whose drawing parts are crossed.
+#[tokio::test]
+async fn sheets_with_equal_words_keep_their_own_spaces() {
+    let first = [cell_anchor("twoCellAnchor", &shape(2, &["kilo ", "gram"]))];
+    let second = [cell_anchor("twoCellAnchor", &shape(2, &["kilo", "gram"]))];
+    let path = create_with_drawings("equal_words", &first, &second);
+    assert_eq!(
+        runs_after_write(&path, 1).await,
+        sorted(&["kilo ", "gram"])
+    );
+    assert_eq!(runs_after_write(&path, 2).await, sorted(&["kilo", "gram"]));
+}
+
+/// A repair never blocks the write of a cell.
+#[tokio::test]
+async fn unusual_markup_does_not_fail_the_write() {
+    let first = [cell_anchor(
+        "twoCellAnchor",
+        &shape(2, &["<![CDATA[Red & blue ]]>", "x <!-- a & b -->"]),
+    )];
+    let path = create_with_drawings("markup", &first, &[]);
+    runs_after_write(&path, 1).await;
+}

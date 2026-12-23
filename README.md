@@ -228,7 +228,7 @@ slower than the values-only path. For `.xls`, `formulas_included` remains false.
 
 ### 4. `update_cell`
 
-Update a single cell's value. **Preserves all formulas and formatting**. Since 1.7.1 this includes the spaces of drawing text boxes and the width of the columns it writes to.
+Update a single cell's value. **Preserves all formulas and formatting**. Since 1.7.1 this includes the spaces inside the text boxes of a drawing and the default width of the columns it writes to. Still lost on write, as umya-spreadsheet does not keep them: line breaks (`<a:br>`) and fields inside a text box, shapes with an absolute anchor, and the spaces between the runs of a chart title.
 
 ```
 Input:

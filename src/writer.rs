@@ -541,12 +541,27 @@ pub(crate) fn write_umya(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let drawing_texts = read_drawing_texts(source)?;
-    umya_spreadsheet::writer::xlsx::write(workbook, path)
+    let drawing_texts = read_drawing_texts(source);
+    let mut written = Vec::new();
+    umya_spreadsheet::writer::xlsx::write_writer(workbook, &mut written)
         .map_err(|e| SheetsError::Spreadsheet(e.to_string()))?;
-    restore_drawing_texts(path, &drawing_texts)
+    replace_file(path, &restore_drawing_texts(written, &drawing_texts))
 }
 
+/// Writes next to `path` and renames, so that a failed write never leaves the
+/// caller's only copy of the workbook half written.
+fn replace_file(path: &Path, content: &[u8]) -> Result<(), SheetsError> {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    let temporary = path.with_file_name(name);
+    let result =
+        std::fs::write(&temporary, content).and_then(|()| std::fs::rename(&temporary, path));
+    if result.is_err() {
+        // Best effort: the write error is the one to report.
+        let _ = std::fs::remove_file(&temporary);
+    }
+    Ok(result?)
+}
 
 /// Set a cell value based on the declared type.
 ///

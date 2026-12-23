@@ -8,7 +8,7 @@
 //! `notes_available: false`.
 
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::path::Path;
 
 use quick_xml::events::Event;
@@ -151,7 +151,10 @@ fn sheet_notes(
     Ok((drawing_notes, comments))
 }
 
-fn read_part(archive: &mut Archive, part: &str) -> Result<Option<String>, SheetsError> {
+pub(crate) fn read_part<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    part: &str,
+) -> Result<Option<String>, SheetsError> {
     let Ok(mut entry) = archive.by_name(part) else {
         return Ok(None);
     };
@@ -187,8 +190,8 @@ fn resolve_target(part: &str, target: &str) -> String {
 }
 
 /// Relationship id → (type, resolved target part).
-fn relationships(
-    archive: &mut Archive,
+pub(crate) fn relationships<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
     part: &str,
 ) -> Result<HashMap<String, (String, String)>, SheetsError> {
     let Some(xml) = read_part(archive, &rels_part(part))? else {
@@ -214,7 +217,7 @@ fn relationships(
 }
 
 /// (sheet name, relationship id) in workbook order.
-fn sheet_entries(xml: &str) -> Result<Vec<(String, String)>, SheetsError> {
+pub(crate) fn sheet_entries(xml: &str) -> Result<Vec<(String, String)>, SheetsError> {
     let mut reader = Reader::from_str(xml);
     let mut sheets = Vec::new();
     loop {
@@ -352,7 +355,7 @@ fn cell_reference(col: u32, row: u32) -> String {
     format!("{letters}{}", row + 1)
 }
 
-fn attribute(element: &quick_xml::events::BytesStart<'_>, key: &[u8]) -> Option<String> {
+pub(crate) fn attribute(element: &quick_xml::events::BytesStart<'_>, key: &[u8]) -> Option<String> {
     element
         .attributes()
         .flatten()
